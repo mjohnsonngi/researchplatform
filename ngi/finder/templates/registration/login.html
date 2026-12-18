@@ -1,0 +1,12 @@
+{% extends "finder/base.html" %}
+{% block title %}Log in{% endblock %}
+{% block body %}
+<form class="login" method="post">{% csrf_token %}
+  <h1>Log in</h1>
+  {% if form.errors %}<p class="errors">That username and password didn't match.</p>{% endif %}
+  <label for="id_username">Username</label>{{ form.username }}
+  <label for="id_password">Password</label>{{ form.password }}
+  <input type="hidden" name="next" value="{{ next }}">
+  <p><button class="btn primary" type="submit">Log in</button></p>
+</form>
+{% endblock %}

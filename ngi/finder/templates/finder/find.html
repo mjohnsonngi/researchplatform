@@ -1,0 +1,181 @@
+{% extends "finder/base.html" %}
+{% block title %}{% if f.mode == 'pairs' %}QTL pairs{% else %}Find people{% endif %}{% endblock %}
+{% load finder_extras %}
+{% block body %}
+<form id="f" method="get" action="{% url 'finder:find' %}">
+<input type="hidden" name="mode" value="{{ f.mode }}">
+<main class="finder">
+
+  <aside class="filters" aria-label="Filters">
+    <details open><summary>Paste IDs</summary>
+      <p class="hint">Only these people (matches any of their study IDs). Separate with spaces, commas or new lines.</p>
+      <textarea class="ids" name="ids" rows="3">{{ f.ids|join:" " }}</textarea>
+    </details>
+
+    <details open><summary>Study</summary>
+      {% for c in cohorts %}<label class="opt"><input type="checkbox" name="cohort" value="{{ c }}" {% if c in f.cohort %}checked{% endif %}> {{ c }}</label>{% endfor %}
+    </details>
+
+    <details open><summary>Diagnosis group</summary>
+      {% for s in opts.statuses %}<label class="opt"><input type="checkbox" name="status" value="{{ s.code }}" {% if s.code in f.status %}checked{% endif %}> {{ s.label|default:s.code }}{% if s.label %} <span class="aka">({{ s.code }})</span>{% endif %}</label>{% endfor %}
+      <label class="opt"><input type="checkbox" name="status" value="~none" {% if '~none' in f.status %}checked{% endif %}> Not mapped / unknown</label>
+    </details>
+
+    <details open><summary>Ancestry (from PCs)</summary>
+      <p class="hint">Ticking a group includes everyone beneath it (EUR includes CEU, TSI, ...).</p>
+      <div class="scroll">{% for a in opts.ancestries %}<label class="opt" style="padding-left: {{ a.depth }}rem"><input type="checkbox" name="anc" value="{{ a.id }}" {% if a.id in f.anc %}checked{% endif %}> {{ a.label }}</label>{% endfor %}</div>
+    </details>
+
+    <details><summary>Sex</summary>
+      <label class="opt"><input type="checkbox" name="sex" value="F" {% if 'F' in f.sex %}checked{% endif %}> Female</label>
+      <label class="opt"><input type="checkbox" name="sex" value="M" {% if 'M' in f.sex %}checked{% endif %}> Male</label>
+      <label class="opt"><input type="checkbox" name="sex" value="U" {% if 'U' in f.sex %}checked{% endif %}> Unknown</label>
+    </details>
+
+    <details><summary>APOE ε4</summary>
+      <label class="opt"><input type="checkbox" name="apoe4" value="carrier" {% if 'carrier' in f.apoe4 %}checked{% endif %}> Carries ε4</label>
+      <label class="opt"><input type="checkbox" name="apoe4" value="non" {% if 'non' in f.apoe4 %}checked{% endif %}> No ε4</label>
+      <label class="opt"><input type="checkbox" name="apoe4" value="unknown" {% if 'unknown' in f.apoe4 %}checked{% endif %}> Unknown</label>
+    </details>
+
+    <details open><summary>Sample type (molecular data)</summary>
+      <p class="hint">Applies to proteomics and other molecular assays. Never hides genetic data.</p>
+      <div class="scroll">{% for t in opts.tissues %}<label class="opt" style="padding-left: {{ t.depth }}rem"><input type="checkbox" name="tissue" value="{{ t.id }}" {% if t.id in f.tissue %}checked{% endif %}> {{ t.label }}</label>{% endfor %}</div>
+    </details>
+
+    <details><summary>Proteomics platform</summary>
+      {% for code, label in opts.platforms %}<label class="opt"><input type="checkbox" name="platform" value="{{ code }}" {% if code in f.platform %}checked{% endif %}> {{ label }}</label>{% endfor %}
+    </details>
+
+    <details><summary>Project / batch</summary>
+      <select name="project" multiple size="6" aria-label="Projects">
+        {% for p in projects %}<option value="{{ p.id }}" {% if p.id in f.project %}selected{% endif %}>{{ p.full_name }}</option>{% endfor %}
+      </select>
+      <p class="hint">Ctrl/Cmd-click to pick several.</p>
+    </details>
+
+    <details open><summary>Data source and quality</summary>
+      <label class="opt"><input type="radio" name="source" value="all" {% if f.source == 'all' %}checked{% endif %}> Our data and public data</label>
+      <label class="opt"><input type="radio" name="source" value="own" {% if f.source == 'own' %}checked{% endif %}> Our data only</label>
+      <label class="opt"><input type="radio" name="source" value="public" {% if f.source == 'public' %}checked{% endif %}> Public data only</label>
+      <hr>
+      <label class="opt"><input type="radio" name="qc" value="pass" {% if f.qc == 'pass' %}checked{% endif %}> QC-passed assays only</label>
+      <label class="opt"><input type="radio" name="qc" value="all" {% if f.qc == 'all' %}checked{% endif %}> All assays</label>
+      <hr>
+      <label class="opt"><input type="radio" name="merge" value="yes" {% if f.merge == 'yes' %}checked{% endif %}> Merge the same person across studies</label>
+      <label class="opt"><input type="radio" name="merge" value="no" {% if f.merge == 'no' %}checked{% endif %}> Keep study records separate</label>
+    </details>
+
+    <noscript><button class="btn" type="submit">Apply</button></noscript>
+    <a class="reset" href="{% url 'finder:find' %}?mode={{ f.mode }}">Clear all filters</a>
+  </aside>
+
+  <section>
+    <nav class="tabs" aria-label="View">
+      <a href="?{{ qs_people }}" {% if f.mode == 'people' %}aria-current="page"{% endif %}>People &amp; assays</a>
+      <a href="?{{ qs_pairs }}" {% if f.mode == 'pairs' %}aria-current="page"{% endif %}>QTL pairs</a>
+    </nav>
+
+    <div class="answer" aria-live="polite">
+      {% if f.mode == 'pairs' %}
+        <span class="big">{{ res.pairs|length }}</span>
+        <span class="rest">genetic + molecular pairs from {{ n_people }} people</span>
+      {% else %}
+        <span class="big">{{ res.people|length }}</span>
+        <span class="rest">of {{ res.total_people }} people match</span>
+      {% endif %}
+    </div>
+    {% if res.hidden_qc %}<p class="note">{{ res.hidden_qc }} assay{{ res.hidden_qc|pluralize }} not yet QC-passed {{ res.hidden_qc|pluralize:"is,are" }} left out. <a href="?{{ qs_allqc }}">Include them</a></p>{% endif %}
+
+    {% if f.mode == 'pairs' %}
+    <div class="card">
+      <h2>How to pair</h2>
+      <p class="note">One row per (genetic assay, molecular assay) for the same person: the table QTL tools need.</p>
+      <p><b>Genetic data:</b>
+        {% for t, label in genetic_types %}<label class="opt" style="display:inline-flex;margin-right:14px"><input type="checkbox" name="genetic" value="{{ t }}" {% if t in f.genetic %}checked{% endif %}> {{ label }}</label>{% endfor %}</p>
+      <p><b>Match on:</b>
+        <label class="opt" style="display:inline-flex;margin-right:14px"><input type="radio" name="strict" value="person" {% if f.strict == 'person' %}checked{% endif %}> same person</label>
+        <label class="opt" style="display:inline-flex"><input type="radio" name="strict" value="sample" {% if f.strict == 'sample' %}checked{% endif %}> same sample (same barcode)</label></p>
+      <p><b>Genetic assays:</b>
+        <label class="opt" style="display:inline-flex;margin-right:14px"><input type="radio" name="best" value="one" {% if f.best == 'one' %}checked{% endif %}> best one per molecular sample (WGS &gt; WES &gt; array, QC-passed first)</label>
+        <label class="opt" style="display:inline-flex"><input type="radio" name="best" value="all" {% if f.best == 'all' %}checked{% endif %}> every combination</label></p>
+    </div>
+    {% endif %}
+
+    <div class="musthave" role="group" aria-label="Data they must have">
+      <b>Must have</b>
+      {% for t, label in types %}
+      <label class="pill"><input type="checkbox" name="has" value="{{ t }}" {% if t in f.has %}checked{% endif %}><span><i class="dot {{ t|lower }}"></i>{{ label }}</span></label>
+      {% endfor %}
+    </div>
+
+    <div class="card">
+      <h2>Who has which data</h2>
+      <p class="note">People matching your filters, grouped by data they have. Click a row to require exactly those layers.</p>
+      {% for c in coverage %}
+        {% if c.href is not None %}<a class="crow" href="?{{ c.href }}" data-dim="{{ c.on|yesno:'false,true' }}">{% else %}<div class="crow">{% endif %}
+          <span class="pips" aria-hidden="true">{% for t, label in types %}<i class="pip {{ t|lower }}{% if t in c.combo %} on{% endif %}"></i>{% endfor %}</span>
+          <span>{{ c.label }}</span>
+          <span><div class="bar" style="width: {{ c.pct }}%"></div></span>
+          <span class="num">{{ c.n }}</span>
+        {% if c.href is not None %}</a>{% else %}</div>{% endif %}
+      {% endfor %}
+    </div>
+
+    <div class="tablewrap">
+      {% if not page.object_list %}
+        <div class="empty">Nothing matches all of these. Loosen a filter, remove a "must have" layer{% if res.hidden_qc %}, or include assays that haven't passed QC{% endif %}.</div>
+      {% elif f.mode == 'pairs' %}
+      <table>
+        <thead><tr><th>Person</th><th>Group</th><th>Sex</th><th>Ancestry</th><th>Genetic assay</th><th>Molecular assay</th><th>Sample type</th><th>Same sample</th></tr></thead>
+        <tbody>{% for p, g, m in page %}
+          <tr><td class="id">{{ p.name }}{% if p.aka %}<div class="aka">also {{ p.aka|join:", " }}</div>{% endif %}</td>
+              <td>{{ p.status|default:"" }}</td><td>{{ p.sex }}</td><td>{{ p.pc }}</td>
+              <td><i class="dot {{ g.type|lower }}"></i> {{ type_short|get:g.type }} <span class="aka">{{ g.project }}</span></td>
+              <td><i class="dot {{ m.type|lower }}"></i> {{ m.platform|default:m.type }} <span class="aka">{{ m.project }}</span></td>
+              <td>{{ m.tissue }}</td><td>{% if g.sample_id == m.sample_id %}yes{% else %}<span class="aka">no</span>{% endif %}</td></tr>
+        {% endfor %}</tbody></table>
+      {% else %}
+      <table>
+        <thead><tr><th>Person</th><th>Study</th><th>Group</th><th>Sex</th><th>Ancestry</th><th>Age</th><th>APOE</th><th>Data</th><th>Proteomics</th></tr></thead>
+        <tbody>{% for p in page %}
+          <tr><td class="id">{{ p.name }}{% if p.aka %}<div class="aka">same person as {{ p.aka|join:", " }}</div>{% endif %}</td>
+              <td>{{ p.cohort }}</td><td>{{ p.status }}</td><td>{{ p.sex }}</td><td>{{ p.pc }}</td>
+              <td>{{ p.age_at_last|default_if_none:""|floatformat:"-1" }}</td><td>{{ p.apoe }}</td>
+              <td><span class="pips">{% for t, label in types %}<i class="pip {{ t|lower }}{% if t in p.types %} on{% endif %}" title="{{ label }}"></i>{% endfor %}</span></td>
+              <td>{% for a in p.assays %}{% if a.type == 'PROT' %}<span class="badge">{{ a.platform }}{% if a.tissue %}, {{ a.tissue }}{% endif %}</span> {% endif %}{% endfor %}</td></tr>
+        {% endfor %}</tbody></table>
+      {% endif %}
+      {% if page.paginator.num_pages > 1 %}
+      <div class="pager">
+        {% if page.has_previous %}<a href="?{{ qs }}&page={{ page.previous_page_number }}">‹ Prev</a>{% endif %}
+        Page {{ page.number }} of {{ page.paginator.num_pages }}
+        {% if page.has_next %}<a href="?{{ qs }}&page={{ page.next_page_number }}">Next ›</a>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</main>
+</form>
+
+<div class="tray" role="region" aria-label="Export">
+  <span class="count">{% if f.mode == 'pairs' %}{{ res.pairs|length }} pairs{% else %}{{ res.people|length }} people{% endif %} will be exported</span>
+  <span class="grow"></span>
+  {% if f.mode == 'pairs' %}
+    <a class="btn primary" aria-disabled="{{ can_export|yesno:'false,true' }}" href="{% url 'finder:export' %}?{{ qs }}&grain=pair">Download pairs CSV</a>
+  {% else %}
+    <a class="btn" aria-disabled="{{ can_export|yesno:'false,true' }}" href="{% url 'finder:export' %}?{{ qs }}&grain=person">People CSV</a>
+    <a class="btn primary" aria-disabled="{{ can_export|yesno:'false,true' }}" href="{% url 'finder:export' %}?{{ qs }}&grain=assay">Assays CSV</a>
+  {% endif %}
+</div>
+
+<script>
+(function () {
+  var form = document.getElementById('f'), timer;
+  form.addEventListener('change', function () {
+    clearTimeout(timer);
+    timer = setTimeout(function () { form.requestSubmit(); }, 250);
+  });
+})();
+</script>
+{% endblock %}

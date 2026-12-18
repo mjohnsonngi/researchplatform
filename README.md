@@ -9,6 +9,7 @@ Pilot scope: genetic (array, WGS/WES) and proteomic data. Django 5.2 + Postgres 
 | `bantha` | Genotyping arrays |
 | `ronto` | WGS / WES |
 | `tauntaun` | Proteomics |
+| `finder` | The web app for filtering people/assays across layers and exporting CSVs (incl. QTL pairs) |
 
 ## First-time setup (Docker)
 
@@ -23,7 +24,7 @@ docker compose run --rm web python manage.py createsuperuser
 docker compose up -d
 ```
 
-Open http://localhost:8215/ (redirects to the admin).
+Open http://localhost:8215/ (the finder; log in with the superuser you just made).
 
 ## Running without Docker (to try it before the server is ready)
 
@@ -174,3 +175,20 @@ For your own data, add samples with real barcodes in the admin or a sample-sheet
 
 In the admin, create a user, tick **Staff status**, and grant model permissions
 (add/change/view on the models they should edit).
+
+## The finder (`/finder/`)
+
+- **People & assays** tab: filter on the left, require layers with the *Must have* pills, read the coverage chart,
+  download a per-person or per-assay CSV.
+- **QTL pairs** tab: one row per (genetic assay, molecular assay). Match on the same person (aliases merged)
+  or the same sample; keep the single best genetic assay per molecular sample (WGS > WES > array, QC-passed first)
+  or every combination.
+- Sample type and platform filters apply only to molecular assays, so they never hide a person's genetic data.
+- Ancestry is the PC-called ancestry of a person's genetic assays; ticking EUR includes every population beneath it.
+- Assays that have not passed QC are hidden by default (the page tells you how many); switch to *All assays* to see them.
+- Every download is logged (**My exports**) with a recipe JSON and a link that re-opens the same filters.
+- Tests: `python -m unittest finder.test_logic` (no database) and `python manage.py test finder` (needs Postgres).
+- After pulling this in, run `python manage.py makemigrations finder && python manage.py migrate`.
+- Permissions: users need `finder | export log | Can use the finder and download CSV exports` (superusers have it).
+  Make a **Analyst** group with just that permission for read-only teammates; they never need Staff status.
+- Look and feel: all colours and fonts are variables at the top of `finder/static/finder/theme.css`.
