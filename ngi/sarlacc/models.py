@@ -4,21 +4,19 @@ from django.db import models
 
 class Participant(models.Model):
     date_added = models.DateField(auto_now_add=True)
-    other_ids = models.ForeignKey(
-        'self',
-        on_delete=models.DO_NOTHING,
-        related_name="alias",
-        related_query_name="aliases",
-        blank=True,
-        null=True,
-    )
+
+    @classmethod
+    def create(cls):
+        return cls.objects.create()
 
     def __str__(self):
-        return self.pheno_id.upper()
+        return self.name.upper()
 
 
 class Phenotype(models.Model):
-    id_name = models.CharField(max_length=15)
+    id_name = models.CharField(max_length=10)
+    cohort = models.CharField(
+        max_length=15)
     date_added = models.DateField(auto_now_add=True)
     date_effective = models.DateField()
     participant = models.ForeignKey(
@@ -28,8 +26,6 @@ class Phenotype(models.Model):
             related_query_name="phenotypes",
         )
 
-    cohort = models.CharField(
-        max_length=15)
     date_of_birth = models.DateField(blank=True)
     RACE_CHOICES = [
         ('W', "White"),
@@ -122,7 +118,20 @@ class Phenotype(models.Model):
          ),
     ]
     final_cc_status = models.CharField(
-        max_length=3, choices=FINAL_CC_STATUS_CHOICES, default='UNK')
+        max_length=4, choices=FINAL_CC_STATUS_CHOICES, default='UNK')
+    SIMPLE_STATUS_CHOICES = {
+        ('AD', "Alzheimer's Disease"),
+        ('CO', "Control"),
+        ('ADAD', "Autosomal Dominant Alzheimer's Disease"),
+        ('DLB', "Dementia with Lewy Bodies"),
+        ('FTD', "FrontoTemporal Dementia"),
+        ('PD', "Parkinson's Disease"),
+        ('ALS', "ALS"),
+        ('OT', "Other")
+    }
+    simple_status = models.CharField(
+        max_length=3, choices=SIMPLE_STATUS_CHOICES, default='UNK'
+    )
     CDR_CHOICES = [
         ('A', "0"),
         ('B', "0.5"),
@@ -138,24 +147,41 @@ class Phenotype(models.Model):
     age_onset = models.PositiveSmallIntegerField(blank=True)
     age_at_last = models.PositiveSmallIntegerField(blank=True)
 
-    def name(self):
-        return '%s_%s' % (self.id_name.upper(), self.cohort)
+    @classmethod
+    def create(self, cohort, id_name):
+        self.cohort = cohort
+        self.id_name = id_name
+
+    @property
+    def uniquePhenoID(self):
+        return '%s_%s' % (self.cohort, self.id_name.upper())
+
+    @uniquePhenoID.setter
+    def uniquePhenoID(self, value):
+        self.cohort = value.split("_")[0]
+        self.id_name = value.split("_")[1]
 
     def __str__(self):
-        return self.name()
+        return self.uniquePhenoID
 
 
 class Sample(models.Model):
-    name = models.CharField(max_length=20)
     date_collected = models.DateField(blank=True)
     date_added = models.DateField(auto_now_add=True)
     last_modified = models.DateTimeField(auto_now=True)
-    project = models.ForeignKey(
-        'Project',
-        on_delete=models.DO_NOTHING,
-        related_name="samples",
-        related_query_name="sample",
-    )
+
+    barcode = models.CharField(max_length=12, default='unk')
+    TISSUE_CHOICES = [
+        ('B', "Brain"),
+        ('L', "Blood"),
+        ('C', "CSF"),
+        ('P', "Plasma"),
+        ('I', "iPSC"),
+        ('U', "Unknown"),
+    ]
+    tissue = models.CharField(
+        max_length=1, choices=TISSUE_CHOICES, default='U')
+
     participant = models.ForeignKey(
         'Participant',
         on_delete=models.DO_NOTHING,
@@ -163,8 +189,17 @@ class Sample(models.Model):
         related_query_name="sample",
     )
 
+    @classmethod
+    def create(self, barcode, tissue, participant):
+        self.barcode = barcode
+        self.tissue = tissue
+        self.participant = participant
+
+    def barcode(self):
+        return self.barcode
+
     def __str__(self):
-        return '%s_%s' % (self.name.upper(), self.project)
+        return '%s_%s' % (self.participant.name.upper(), self.barcode)
 
 
 class Project(models.Model):
@@ -182,41 +217,36 @@ class Project(models.Model):
         return '%s_%s' % (self.start_date.strftime("%y%m"), self.name.upper())
 
 
-class Run(models.Model):
+class AbstractAssay(models.Model):
     date_added = models.DateField(auto_now_add=True)
     last_modified = models.DateTimeField(auto_now=True)
-    basename = models.CharField(max_length=30)
-    directory = models.CharField(max_length=255)
+    LAYER_CHOICES = [
+        ('GEN', "Genetics"),
+        ('RNA', "Transcriptomics"),
+        ('PRO', "Proteomics"),
+        ('MET', "Metabolomics"),
+        ('EPI', "Epigenetics"),
+        ('UNK', "Unknown")
+    ]
+    layer = models.CharField(
+        max_length=3, choices=LAYER_CHOICES, default='UNK')
+
+    sample = models.ForeignKey(
+            'Sample',
+            on_delete=models.DO_NOTHING,
+            related_name="assays",
+            related_query_name="assay",
+        )
+
+    project = models.ForeignKey(
+                'Project',
+                on_delete=models.DO_NOTHING,
+                related_name="projects",
+                related_query_name="project",
+            )
 
     def __str__(self):
         return '%s_%s' % (self.sample, self.date_added.isoformat())
 
-
-class RawData(models.Model):
-    archived = models.BooleanField(default=False)
-    sample = models.ForeignKey(
-        'Sample',
-        on_delete=models.DO_NOTHING,
-        related_name="raw_data",
-    )
-    date_added = models.DateField(auto_now_add=True)
-    file_basename = models.CharField(max_length=30, blank=True)
-    directory = models.CharField(max_length=255, blank=True)
-
-    def __str__(self):
-        return self.sample
-
-
-class ProcessedData(models.Model):
-    completed = models.BooleanField(default=False)
-    date_completed = models.DateField(blank=True)
-    sample = models.ForeignKey(
-        'Sample',
-        on_delete=models.DO_NOTHING,
-        related_name="processed_data",
-    )
-    run = models.ForeignKey(
-        'Run',
-        on_delete=models.DO_NOTHING,
-        related_name="processed_data",
-    )
+    class Meta:
+        abstract = True
