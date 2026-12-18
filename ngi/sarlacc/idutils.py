@@ -1,7 +1,19 @@
 """ID helpers with no Django imports (easy to test on their own)."""
 
-MAX_ID_NUMBER = 10     # Phenotype.id_name length
+MAX_UPID = 40          # Participant.unique_pheno_id length
+MAX_ID_NUMBER = 30     # Phenotype.id_name length
 MAX_COHORT = 15        # Phenotype.cohort length
+MAX_BARCODE = 30       # Sample.barcode length
+
+
+def split_unique_pheno_id(upid):
+    """'NIALOAD_19_L0022_X' -> ('NIALOAD', '19_L0022_X'). Splits on the FIRST underscore only,
+    because the ID part of some cohorts contains underscores."""
+    upid = (upid or '').strip()
+    cohort, sep, id_name = upid.partition('_')
+    if not sep or not cohort or not id_name:
+        raise ValueError("'%s' is not in COHORT_IDNUM form" % upid)
+    return cohort, id_name
 
 
 def to_unique_pheno_id(raw, cohort, strip_prefix=''):

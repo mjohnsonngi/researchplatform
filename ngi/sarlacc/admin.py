@@ -201,7 +201,7 @@ def match_to_participants(modeladmin, request, queryset):
 class PhenotypeAdmin(SimpleHistoryAdmin):
     list_display = ('unique_pheno_id', 'participant', 'date_effective',
                     'final_cc_status', 'simple_status_display')
-    list_filter = (MatchedFilter, 'cohort', 'final_cc_status__simple_status', 'final_cc_status', 'apoe')
+    list_filter = (MatchedFilter, 'cohort', 'final_cc_status__simple_status', 'final_cc_status', 'apoe', 'sex', 'amyloid')
     list_select_related = ('participant', 'final_cc_status__simple_status')
     search_fields = ('cohort', 'id_name', 'participant__unique_pheno_id')
     raw_id_fields = ('participant',)

@@ -21,6 +21,11 @@ SIMPLE_STATUSES = [
     ('PD', "Parkinson's Disease"),
     ('ALS', 'ALS'),
     ('OT', 'Other'),
+    ('Stroke', 'Stroke'),
+    ('DYS', 'Dystonia'),
+    ('CBD', 'Corticobasal Degeneration'),
+    ('MSA', 'Multiple System Atrophy'),
+    ('PSP', 'Progressive Supranuclear Palsy'),
     ('UNK', 'Unknown'),
 ]
 
@@ -51,6 +56,7 @@ ANCESTRY = [
         ('GBR', 'British in England and Scotland'),
         ('IBS', 'Iberian Population in Spain'),
         ('TSI', 'Toscani in Italia')]),
+    ('ADMIXED', 'Admixed (no single 1000 Genomes super-population)', []),
     ('SAS', 'South Asian', [
         ('BEB', 'Bengali from Bangladesh'),
         ('GIH', 'Gujarati Indian from Houston, Texas'),

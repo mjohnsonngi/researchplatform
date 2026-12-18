@@ -22,11 +22,9 @@ class WXSProject(Project):
 
     def build_full_name(self):
         "e.g. 201807_SC_WGS_PPMI  (YYYYMM, center, WGS/WES, short name)"
-        return '%s_%s_%s_%s' % (
-            self.start_date.strftime('%Y%m'),
-            (self.seqcenter or UNKNOWN_SEQCENTER).upper(),
-            self.get_wxs_display(),
-            self.short_name.upper())
+        parts = [self.yyyymm, (self.seqcenter or UNKNOWN_SEQCENTER).upper(),
+                 self.get_wxs_display(), self.short_name.upper()]
+        return '_'.join(p for p in parts if p)
 
 
 class WXSAssay(GeneticAssayFields, Assay):

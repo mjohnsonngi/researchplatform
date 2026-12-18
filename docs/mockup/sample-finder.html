@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample finder (preview with made-up data)</title>
+<style>
+  :root {
+    --bench: #f1f4f3;
+    --paper: #ffffff;
+    --ink: #17262b;
+    --muted: #55666b;
+    --line: #d2dad9;
+    --wash: #e5edee;
+    --focus: #1d4ed8;
+    --arr: #4054b2;
+    --wgs: #0e8579;
+    --prot: #b86f0c;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bench: #11191c;
+      --paper: #182327;
+      --ink: #e7eeee;
+      --muted: #94a5a9;
+      --line: #2c3c41;
+      --wash: #22343a;
+      --focus: #8fb0ff;
+      --arr: #93a2f2;
+      --wgs: #3cc4b5;
+      --prot: #e8a94a;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bench); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  button { font: inherit; color: inherit; }
+  header.top { padding: 18px 28px 0; background: var(--paper); border-bottom: 1px solid var(--line); }
+  .titlerow { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  .preview { font-size: 13px; color: var(--muted); }
+  nav.tabs { display: flex; gap: 4px; margin-top: 12px; }
+  nav.tabs button {
+    background: none; border: 0; padding: 9px 14px; cursor: pointer; color: var(--muted);
+    border-bottom: 3px solid transparent; font-weight: 550;
+  }
+  nav.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+
+  main { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 24px; padding: 24px 28px 120px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 16px; } }
+
+  aside.filters { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 6px 16px 16px; }
+  aside h2 { font-size: 15px; margin: 18px 0 6px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 4px; }
+  legend { font-weight: 650; padding: 0; margin: 14px 0 6px; }
+  .opt { display: flex; align-items: center; gap: 8px; padding: 2px 0; cursor: pointer; }
+  .opt .n { margin-left: auto; color: var(--muted); font-size: 13px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+  .reset { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 8px 0 0; }
+
+  section.results { min-width: 0; }
+  .answer { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+  .answer .big { font-size: 38px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
+  .answer .rest { color: var(--muted); }
+
+  .musthave { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+  .musthave > span { font-weight: 650; margin-right: 4px; }
+  .pill {
+    border: 1.5px solid var(--line); background: var(--paper); border-radius: 999px; padding: 6px 14px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .pill .dot { width: 11px; height: 11px; border-radius: 50%; background: currentColor; }
+  .pill[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .pill[aria-pressed="true"] .dot { background: var(--paper); }
+  .pill.arr .dot { color: var(--arr); } .pill.wgs .dot { color: var(--wgs); } .pill.prot .dot { color: var(--prot); }
+  .pill .dot { background: currentColor; }
+  .pill[aria-pressed="true"] .dot { color: var(--paper); }
+
+  .coverage { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 14px 18px 8px; margin-bottom: 20px; }
+  .coverage h2 { font-size: 15px; margin: 0 0 2px; }
+  .coverage p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  .crow {
+    display: grid; grid-template-columns: 74px minmax(150px, 220px) minmax(0, 1fr) 56px; gap: 12px; align-items: center;
+    width: 100%; background: none; border: 0; padding: 5px 0; cursor: pointer; text-align: left;
+  }
+  .crow[data-dim="true"] { opacity: 0.35; }
+  .crow:hover .bar { filter: brightness(0.92); }
+  .pips { display: inline-flex; gap: 5px; }
+  .pip { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); }
+  .pip.on.arr { background: var(--arr); border-color: var(--arr); }
+  .pip.on.wgs { background: var(--wgs); border-color: var(--wgs); }
+  .pip.on.prot { background: var(--prot); border-color: var(--prot); }
+  .crow .label { font-size: 14px; }
+  .track { height: 16px; }
+  .bar { height: 100%; border-radius: 2px; background: var(--ink); min-width: 2px; }
+  .crow .num { text-align: right; font-weight: 650; }
+
+  .tablewrap { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 760px; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-weight: 650; background: var(--bench); position: sticky; top: 0; }
+  tr[data-sel="true"] td { background: var(--wash); }
+  td.id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  .aka { color: var(--muted); font-size: 12.5px; }
+  .tablebar { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tablebar .grow { flex: 1; color: var(--muted); }
+  .btn { background: var(--paper); border: 1.5px solid var(--ink); border-radius: 5px; padding: 6px 12px; cursor: pointer; font-weight: 550; }
+  .btn.primary { background: var(--ink); color: var(--paper); }
+  .btn[disabled] { opacity: 0.4; cursor: not-allowed; }
+  .empty { padding: 40px 20px; text-align: center; color: var(--muted); }
+
+  .tray {
+    position: fixed; left: 0; right: 0; bottom: 0; background: var(--paper); border-top: 2px solid var(--ink);
+    padding: 12px 28px; display: flex; gap: 22px; align-items: center; flex-wrap: wrap; z-index: 5;
+  }
+  .tray .count { font-size: 17px; font-weight: 650; }
+  .tray .opts { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); }
+  .tray .opts label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; color: var(--ink); }
+  .tray .grow { flex: 1; }
+  .note { padding: 8px 12px; color: var(--muted); font-size: 13px; }
+
+  .cov2 td.n, .cov2 th.n { text-align: right; }
+  .stack { display: flex; height: 12px; min-width: 160px; background: var(--wash); border-radius: 2px; overflow: hidden; }
+  .stack i { display: block; height: 100%; }
+  .stack i.arr { background: var(--arr); } .stack i.wgs { background: var(--wgs); } .stack i.prot { background: var(--prot); }
+  .tabpanel[hidden] { display: none; }
+  @media (prefers-reduced-motion: no-preference) { .bar { transition: width .2s; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="titlerow">
+    <h1>Sample finder</h1>
+    <span class="preview">Preview with made-up people. Nothing here is real data.</span>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-find" aria-selected="true" aria-controls="panel-find">Find samples</button>
+    <button role="tab" id="tab-cov" aria-selected="false" aria-controls="panel-cov">What we have</button>
+  </nav>
+</header>
+
+<div class="tabpanel" id="panel-find" role="tabpanel" aria-labelledby="tab-find">
+<main>
+  <aside class="filters" aria-label="Filters">
+    <div id="filters"></div>
+    <button class="reset" id="reset" type="button">Clear all filters</button>
+  </aside>
+
+  <section class="results">
+    <div class="answer" aria-live="polite">
+      <span class="big" id="matchCount">0</span>
+      <span class="rest" id="matchRest"></span>
+    </div>
+
+    <div class="musthave" role="group" aria-label="Data they must have">
+      <span>Must have data from</span>
+      <button class="pill arr" type="button" data-layer="arr" aria-pressed="false"><i class="dot"></i>Genotyping array</button>
+      <button class="pill wgs" type="button" data-layer="wgs" aria-pressed="false"><i class="dot"></i>Whole genome</button>
+      <button class="pill prot" type="button" data-layer="prot" aria-pressed="false"><i class="dot"></i>Proteomics</button>
+    </div>
+
+    <div class="coverage">
+      <h2>Who has which data</h2>
+      <p>People matching your filters, grouped by the data they have. Click a row to require exactly those layers.</p>
+      <div id="coverage"></div>
+    </div>
+
+    <div class="tablewrap">
+      <div class="tablebar">
+        <span class="grow" id="shown"></span>
+        <button class="btn" id="selectAll" type="button">Select all matching</button>
+        <button class="btn" id="clearSel" type="button">Clear selection</button>
+      </div>
+      <div id="tableHost"></div>
+    </div>
+  </section>
+</main>
+
+<div class="tray" role="region" aria-label="Your selection">
+  <span class="count" id="selCount">Nothing selected yet</span>
+  <div class="opts">
+    <label><input type="radio" name="grain" value="person" checked> One row per person</label>
+    <label><input type="radio" name="grain" value="assay"> One row per assay</label>
+    <label><input type="checkbox" id="dedupe" checked> Count duplicate people once</label>
+  </div>
+  <span class="grow"></span>
+  <button class="btn primary" id="download" type="button" disabled>Download CSV</button>
+</div>
+</div>
+
+<div class="tabpanel" id="panel-cov" role="tabpanel" aria-labelledby="tab-cov" hidden>
+  <main style="grid-template-columns: 1fr; padding-bottom: 40px;">
+    <section>
+      <div class="answer"><span class="big" id="covTotal"></span><span class="rest">people in the database, by study</span></div>
+      <div class="tablewrap">
+        <table class="cov2" id="covTable"></table>
+      </div>
+      <p class="note">Bars show what share of each study's people have each kind of data.</p>
+    </section>
+  </main>
+</div>
+
+<script>
+"use strict";
+/* ---------- made-up data (seeded, so it looks the same every time) ---------- */
+function rng(seed) { return function () { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const rand = rng(20260107);
+const pick = (items) => { let r = rand() * items.reduce((s, i) => s + i[1], 0); for (const [v, w] of items) { if ((r -= w) < 0) return v; } return items[0][0]; };
+
+const COHORTS = [['ADNI', 30], ['MAP', 24], ['NIALOAD', 20], ['DIAN', 5], ['A4', 12], ['PD', 12], ['Stroke', 9], ['AABC', 6]];
+const STATUS = { ADNI: [['AD', 38], ['CO', 40], ['OT', 22]], MAP: [['AD', 40], ['CO', 50], ['OT', 10]], NIALOAD: [['AD', 60], ['CO', 38], ['OT', 2]],
+  DIAN: [['ADAD', 70], ['CO', 30]], A4: [['CO', 70], ['AD', 30]], PD: [['PD', 80], ['CO', 20]], Stroke: [['Stroke', 75], ['CO', 25]], AABC: [['CO', 90], ['OT', 10]] };
+const PLATFORMS = [['Olink', 35], ['SomaScan 7k', 30], ['Alamar 220', 15], ['Mass spec', 20]];
+const TISSUES = [['Plasma', 68], ['CSF', 27], ['Brain', 5]];
+const ANCESTRIES = ['EUR', 'AFR', 'AMR', 'EAS', 'SAS', 'ADMIXED'];
+
+const PEOPLE = [];
+for (let i = 0; i < 2400; i++) {
+  const cohort = pick(COHORTS);
+  const status = pick(STATUS[cohort]);
+  const arr = rand() < 0.86, wgs = rand() < (status === 'AD' ? 0.34 : 0.22), hasProt = rand() < (cohort === 'ADNI' || cohort === 'MAP' ? 0.42 : 0.14);
+  PEOPLE.push({
+    id: cohort + '_' + String(1000 + i * 3 + Math.floor(rand() * 3)), cohort, status,
+    sex: rand() < 0.56 ? 'F' : 'M', anc: pick([['EUR', 80], ['AFR', 9], ['AMR', 4], ['EAS', 2], ['SAS', 1.5], ['ADMIXED', 3.5]]),
+    age: Math.round(58 + rand() * 32 + (status === 'CO' ? -3 : 2)),
+    apoe: pick([['33', 52], ['34', 28], ['23', 8], ['44', 6], ['24', 3], ['22', 1]]),
+    arr, wgs, prot: hasProt ? { platform: pick(PLATFORMS), tissue: pick(TISSUES) } : null, group: null, aka: null,
+  });
+}
+PEOPLE.forEach((p) => { p.group = p.id; });
+for (let k = 0; k < 150; k++) {                                   /* some people appear in two studies */
+  const a = PEOPLE[Math.floor(rand() * PEOPLE.length)], b = PEOPLE[Math.floor(rand() * PEOPLE.length)];
+  if (a.cohort !== b.cohort && !a.aka && !b.aka) { const g = a.id < b.id ? a.id : b.id; a.group = b.group = g; a.aka = b.id; b.aka = a.id; }
+}
+
+/* ---------- state ---------- */
+const FILTER_DEFS = [
+  { key: 'cohort', title: 'Study', values: COHORTS.map((c) => c[0]) },
+  { key: 'status', title: 'Diagnosis group', values: ['AD', 'CO', 'ADAD', 'PD', 'Stroke', 'OT'], labels: { AD: "Alzheimer's (AD)", CO: 'Control (CO)', ADAD: 'Autosomal dominant AD', PD: "Parkinson's (PD)", Stroke: 'Stroke', OT: 'Other' } },
+  { key: 'anc', title: 'Ancestry (from genetics)', values: ANCESTRIES },
+  { key: 'sex', title: 'Sex', values: ['F', 'M'], labels: { F: 'Female', M: 'Male' } },
+  { key: 'apoe4', title: 'APOE ε4', values: ['carrier', 'non-carrier'], labels: { carrier: 'Carries ε4', 'non-carrier': 'No ε4' }, custom: true },
+  { key: 'platform', title: 'Proteomics platform', values: PLATFORMS.map((p) => p[0]), custom: true },
+  { key: 'tissue', title: 'Proteomics sample type', values: TISSUES.map((t) => t[0]), custom: true },
+];
+const state = { filters: {}, require: { arr: false, wgs: false, prot: false }, selected: new Set() };
+FILTER_DEFS.forEach((d) => { state.filters[d.key] = new Set(); });
+
+const valueFor = (p, key) => key === 'apoe4' ? (p.apoe.includes('4') ? 'carrier' : 'non-carrier')
+  : key === 'platform' ? (p.prot && p.prot.platform) : key === 'tissue' ? (p.prot && p.prot.tissue) : p[key];
+
+function passesFilters(p) {
+  return FILTER_DEFS.every((d) => { const set = state.filters[d.key]; return set.size === 0 || set.has(valueFor(p, d.key)); });
+}
+const passesLayers = (p) => (!state.require.arr || p.arr) && (!state.require.wgs || p.wgs) && (!state.require.prot || p.prot);
+const COMBOS = [['arr', 'wgs', 'prot'], ['wgs', 'prot'], ['arr', 'prot'], ['arr', 'wgs'], ['prot'], ['wgs'], ['arr'], []];
+const comboOf = (p) => ['arr', 'wgs', 'prot'].filter((k) => (k === 'prot' ? p.prot : p[k]));
+const LAYER_NAME = { arr: 'Array', wgs: 'WGS', prot: 'Proteomics' };
+const comboLabel = (c) => c.length === 0 ? 'No data yet' : c.length === 1 ? LAYER_NAME[c[0]] + ' only' : c.map((k) => LAYER_NAME[k]).join(' + ');
+
+/* ---------- rendering ---------- */
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => n.toLocaleString('en-US');
+
+function renderFilters() {
+  $('filters').innerHTML = FILTER_DEFS.map((d) => {
+    const hint = d.key === 'platform' || d.key === 'tissue' ? '<p class="hint">Only people with proteomics data</p>' : '';
+    const opts = d.values.map((v) => {
+      const label = (d.labels && d.labels[v]) || v;
+      const n = PEOPLE.filter((p) => valueFor(p, d.key) === v).length;
+      return `<label class="opt"><input type="checkbox" data-key="${d.key}" value="${v}"${state.filters[d.key].has(v) ? ' checked' : ''}> ${label}<span class="n">${fmt(n)}</span></label>`;
+    }).join('');
+    return `<fieldset><legend>${d.title}</legend>${hint}${opts}</fieldset>`;
+  }).join('');
+}
+
+function update() {
+  const base = PEOPLE.filter(passesFilters);
+  const matches = base.filter(passesLayers);
+  const people = new Set(matches.map((p) => p.group)).size;
+  $('matchCount').textContent = fmt(matches.length);
+  $('matchRest').textContent = 'of ' + fmt(PEOPLE.length) + ' people match' + (people < matches.length ? ' (' + fmt(people) + ' once duplicates are merged)' : '');
+
+  const counts = new Map(COMBOS.map((c) => [c.join('+'), 0]));
+  base.forEach((p) => { const key = comboOf(p).join('+'); counts.set(key, counts.get(key) + 1); });
+  const max = Math.max(1, ...counts.values());
+  $('coverage').innerHTML = COMBOS.map((c) => {
+    const key = c.join('+'), n = counts.get(key);
+    const satisfies = ['arr', 'wgs', 'prot'].every((k) => !state.require[k] || c.includes(k));
+    const pips = ['arr', 'wgs', 'prot'].map((k) => `<i class="pip ${k}${c.includes(k) ? ' on' : ''}"></i>`).join('');
+    return `<button class="crow" type="button" data-combo="${key}" data-dim="${!satisfies}"><span class="pips" aria-hidden="true">${pips}</span>` +
+      `<span class="label">${comboLabel(c)}</span><span class="track"><div class="bar" style="width:${(n / max * 100).toFixed(1)}%"></div></span><span class="num">${fmt(n)}</span></button>`;
+  }).join('');
+
+  document.querySelectorAll('.pill').forEach((b) => b.setAttribute('aria-pressed', String(state.require[b.dataset.layer])));
+  renderTable(matches);
+  renderTray();
+}
+
+function renderTable(matches) {
+  const shown = matches.slice(0, 40);
+  $('shown').textContent = matches.length ? 'Showing ' + shown.length + ' of ' + fmt(matches.length) : '';
+  $('selectAll').disabled = matches.length === 0;
+  if (!matches.length) { $('tableHost').innerHTML = '<div class="empty">No one matches all of these. Loosen a filter on the left, or remove a "must have" layer.</div>'; return; }
+  const pips = (p) => ['arr', 'wgs', 'prot'].map((k) => `<i class="pip ${k}${(k === 'prot' ? p.prot : p[k]) ? ' on' : ''}" title="${LAYER_NAME[k]}"></i>`).join('');
+  $('tableHost').innerHTML = '<table><thead><tr><th><span class="sr" hidden>Select</span></th><th>Person</th><th>Study</th><th>Group</th><th>Sex</th><th>Ancestry</th><th>Age</th><th>APOE</th><th>Data</th><th>Proteomics</th></tr></thead><tbody>' +
+    shown.map((p) => `<tr data-sel="${state.selected.has(p.id)}"><td><input type="checkbox" class="rowsel" data-id="${p.id}" aria-label="Select ${p.id}"${state.selected.has(p.id) ? ' checked' : ''}></td>` +
+      `<td class="id">${p.id}${p.aka ? `<div class="aka">same person as ${p.aka}</div>` : ''}</td><td>${p.cohort}</td><td>${p.status}</td><td>${p.sex}</td><td>${p.anc}</td><td>${p.age}</td><td>${p.apoe}</td>` +
+      `<td><span class="pips">${pips(p)}</span></td><td>${p.prot ? p.prot.platform + ', ' + p.prot.tissue.toLowerCase() : ''}</td></tr>`).join('') + '</tbody></table>';
+}
+
+function renderTray() {
+  const n = state.selected.size;
+  const chosen = PEOPLE.filter((p) => state.selected.has(p.id));
+  const merged = new Set(chosen.map((p) => p.group)).size;
+  $('selCount').textContent = n === 0 ? 'Nothing selected yet' : fmt(n) + ' selected' + (merged < n ? ' (' + fmt(merged) + ' unique people)' : '');
+  $('download').disabled = n === 0;
+}
+
+function renderCoverage() {
+  $('covTotal').textContent = fmt(PEOPLE.length);
+  const rows = COHORTS.map(([c]) => {
+    const list = PEOPLE.filter((p) => p.cohort === c), n = list.length;
+    const a = list.filter((p) => p.arr).length, w = list.filter((p) => p.wgs).length, r = list.filter((p) => p.prot).length;
+    const bar = (k, v) => `<i class="${k}" style="width:${(v / n * 100 / 3).toFixed(1)}%" title="${LAYER_NAME[k]}: ${v}"></i>`;
+    return `<tr><td>${c}</td><td class="n">${fmt(n)}</td><td class="n">${fmt(a)}</td><td class="n">${fmt(w)}</td><td class="n">${fmt(r)}</td><td><div class="stack">${bar('arr', a)}${bar('wgs', w)}${bar('prot', r)}</div></td></tr>`;
+  }).join('');
+  $('covTable').innerHTML = '<thead><tr><th>Study</th><th class="n">People</th><th class="n">Array</th><th class="n">WGS</th><th class="n">Proteomics</th><th>Coverage</th></tr></thead><tbody>' + rows + '</tbody>';
+}
+
+/* ---------- export ---------- */
+function buildCsv() {
+  const grain = document.querySelector('input[name=grain]:checked').value, dedupe = $('dedupe').checked;
+  let chosen = PEOPLE.filter((p) => state.selected.has(p.id));
+  if (dedupe) { const seen = new Set(); chosen = chosen.filter((p) => !seen.has(p.group) && seen.add(p.group)); }
+  const head = ['participant_id', 'study', 'diagnosis_group', 'sex', 'ancestry_pc', 'age_at_last', 'apoe'];
+  const base = (p) => [p.id, p.cohort, p.status, p.sex, p.anc, p.age, p.apoe];
+  let rows;
+  if (grain === 'person') {
+    head.push('has_array', 'has_wgs', 'has_proteomics', 'same_person_as');
+    rows = chosen.map((p) => base(p).concat([p.arr, p.wgs, !!p.prot, p.aka || '']));
+  } else {
+    head.push('assay_type', 'platform', 'sample_type');
+    rows = [];
+    chosen.forEach((p) => { if (p.arr) rows.push(base(p).concat(['array', '', ''])); if (p.wgs) rows.push(base(p).concat(['wgs', '', '']));
+      if (p.prot) rows.push(base(p).concat(['proteomics', p.prot.platform, p.prot.tissue])); });
+  }
+  const esc = (v) => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+  return [head].concat(rows).map((r) => r.map(esc).join(',')).join('\n') + '\n';
+}
+
+/* ---------- events ---------- */
+$('filters').addEventListener('change', (e) => {
+  const t = e.target; if (!t.dataset.key) return;
+  t.checked ? state.filters[t.dataset.key].add(t.value) : state.filters[t.dataset.key].delete(t.value);
+  update();
+});
+document.querySelector('.musthave').addEventListener('click', (e) => {
+  const b = e.target.closest('.pill'); if (!b) return; state.require[b.dataset.layer] = !state.require[b.dataset.layer]; update();
+});
+$('coverage').addEventListener('click', (e) => {
+  const row = e.target.closest('.crow'); if (!row) return; const want = row.dataset.combo ? row.dataset.combo.split('+') : [];
+  ['arr', 'wgs', 'prot'].forEach((k) => { state.require[k] = want.includes(k); }); update();
+});
+$('tableHost').addEventListener('change', (e) => {
+  const t = e.target; if (!t.classList.contains('rowsel')) return;
+  t.checked ? state.selected.add(t.dataset.id) : state.selected.delete(t.dataset.id);
+  t.closest('tr').dataset.sel = String(t.checked); renderTray();
+});
+$('selectAll').addEventListener('click', () => { PEOPLE.filter((p) => passesFilters(p) && passesLayers(p)).forEach((p) => state.selected.add(p.id)); update(); });
+$('clearSel').addEventListener('click', () => { state.selected.clear(); update(); });
+$('reset').addEventListener('click', () => { FILTER_DEFS.forEach((d) => state.filters[d.key].clear()); state.require = { arr: false, wgs: false, prot: false }; renderFilters(); update(); });
+document.querySelectorAll('input[name=grain], #dedupe').forEach((el) => el.addEventListener('change', renderTray));
+$('download').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([buildCsv()], { type: 'text/csv' }));
+  const a = document.createElement('a'); a.href = url; a.download = 'selected_samples.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+});
+document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('nav.tabs button').forEach((o) => { const on = o === b; o.setAttribute('aria-selected', String(on)); $(o.getAttribute('aria-controls')).hidden = !on; });
+}));
+
+renderFilters(); renderCoverage(); update();
+</script>
+</body>
+</html>

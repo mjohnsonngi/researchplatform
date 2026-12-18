@@ -1,4 +1,4 @@
-Another schema reset (still no data). This package REPLACES v4 entirely.
+Schema change (still no data). This package REPLACES the previous one.
 
 1. If you ever started the database, stop it and wipe it:
      docker compose down
@@ -7,7 +7,8 @@ Another schema reset (still no data). This package REPLACES v4 entirely.
 
 2. Delete EVERY numbered migration file (keep each migrations/__init__.py):
      find ngi/*/migrations -name '0*.py' -delete
+   (If you have never run makemigrations, there is nothing to delete.)
 
 3. Unzip this package over the repo, then follow README.md.
-   (No files from v4 need deleting separately; seed_vocab.py and import_status_map.py are
-   replaced in place.)
+   Files that are NEW: sarlacc/matrix.py, sarlacc/test_matrix.py, the commands make_project_sheet,
+   import_gwas_projects, import_gwas_matrix, import_aliases and _common.py, and the docs/ folder.

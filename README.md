@@ -58,7 +58,7 @@ python manage.py collectstatic --noinput            # only with DEBUG=False
 - **Participant** is known only by its `unique_pheno_id` (`COHORT_IDNUM`, e.g. `DIAN_ABC123`), which is
   unique. If two participant records are the same person, point one's **alias** at the other;
   `participant.canonical` follows the chain.
-- **Phenotype** is a record exactly as received: `cohort` + `id_name` plus the clinical fields. APOE and the
+- **Phenotype** is a record exactly as received: `cohort` + `id_name` plus the clinical fields. sex, amyloid, APOE and the
   CDR fields are optional (leave blank when unknown). Its `participant` link starts empty. Select records
   in the admin and run **"Match selected (unmatched) records to participants by ID"**; it only fills empty
   links, so it never undoes a deliberate fix. To handle a swap, edit the phenotype's participant directly
@@ -75,7 +75,7 @@ python manage.py collectstatic --noinput            # only with DEBUG=False
     ```
     New statuses are added, changed mappings are updated, and a blank simple status never erases an
     existing mapping.
-- **Sample** belongs to a participant, has a **Tissue** and an optional barcode (up to 16 characters). A
+- **Sample** belongs to a participant, has a **Tissue** and an optional barcode (up to 30 characters). A
   barcode must be unique when present; unknown barcodes are stored as empty, and IDs built from them use
   a placeholder like `UNK57`.
 - **Tissue and Ancestry are hierarchies.** Tissue: Brain > (regions you add), Blood > Whole blood / Plasma,
@@ -103,6 +103,39 @@ python manage.py collectstatic --noinput            # only with DEBUG=False
   in no freeze, one, or several. Add assays from the freeze's page (searchable picker); on each layer's
   Assays page you can filter by freeze or by "(in no freeze)". Select freezes and run **Export assays in
   selected data freezes to CSV**.
+
+## Loading the GWAS ID matrix (first real data)
+
+Order matters: each step needs the one before it. Every command has `--dry-run`; run it first. Paths are
+inside the container, so put the files under `ngi/` (it is bind-mounted at `/code`).
+
+```bash
+# 1. statuses: your lookup sheet (new statuses added, mappings updated; blank rows reported)
+python manage.py import_status_map simplestatus_lookup_20260107.xlsx --dry-run
+# 2. projects: one per Dataset. Draft the sheet, open it, fill in blank dates, then load it
+python manage.py make_project_sheet ID_matrix_hg38_202605.xlsx --out projects_gwas.csv
+python manage.py import_gwas_projects projects_gwas.csv --dry-run
+# 3. participants, samples, array assays, phenotype records and the data freeze
+python manage.py import_gwas_matrix ID_matrix_hg38_202605.xlsx --freeze-name hg38_202605 \
+    --backfill-statuses --dry-run
+# 4. same-person links from the cross-reference columns
+python manage.py import_aliases ID_matrix_hg38_202605.xlsx --prefer-cohorts ADNI,NIALOAD --dry-run
+```
+
+What to expect from this particular file (all reported in `import_gwas_matrix_issues.csv`):
+- **Barcodes** lost leading zeros in the Barcode column; the loader takes them from the IID instead.
+- **14 barcodes belong to two participants.** The loader stops and lists them. Fix the file, or add
+  `--skip-conflicts` to leave those rows out.
+- **178 statuses are not in the lookup.** `--backfill-statuses` adds them using the matrix's own Simple_Status
+  (the lookup always wins where it has an entry). One of them (NPH) maps to two different simple statuses in the matrix, so it is
+  left unmapped for you to decide in the admin (filter: *Not mapped yet*).
+- **Unknown barcodes** (`unk`) become one data-only sample per person (physical sample unticked). Tissue is
+  `Unknown` unless you pass `--tissue`.
+- **Changed values.** Re-running never changes existing rows unless you add `--update`; without it you get a
+  warning with the count and examples of what *would* change.
+- **Aliases.** The cross-reference cells are merged into groups of the same person. Groups bigger than 4 are
+  not merged and are listed for review (one cell, `NIALOAD_1`, otherwise links 33 unrelated people).
+- Assays are not marked QC-passed unless you add `--mark-qc-pass`.
 
 ## Adding outside / public data (e.g. PPMI WGS)
 

@@ -34,6 +34,16 @@ class Apoe(models.TextChoices):
     NA = 'NA', 'NA'
 
 
+class Sex(models.TextChoices):
+    FEMALE = 'F', 'Female'
+    MALE = 'M', 'Male'
+
+
+class Amyloid(models.TextChoices):
+    POSITIVE = 'A+', 'A+'
+    NEGATIVE = 'A-', 'A-'
+
+
 # What appears in IDs (FULLSMID) for a sample whose barcode is unknown.
 UNKNOWN_BARCODE = 'unk'
 
@@ -121,7 +131,7 @@ class Tissue(HierarchicalModel):
 
 class Ancestry(HierarchicalModel):
     """1000 Genomes population hierarchy: super-population (EUR) > population (CEU)."""
-    code = models.CharField(max_length=4, unique=True)
+    code = models.CharField(max_length=10, unique=True)
     name = models.CharField(max_length=100, blank=True)
 
     class Meta:
@@ -141,7 +151,7 @@ class Ancestry(HierarchicalModel):
 
 class Participant(models.Model):
     """A person, known by unique_pheno_id (COHORT_IDNUM, e.g. 'DIAN_ABC123')."""
-    unique_pheno_id = models.CharField(max_length=30, unique=True)
+    unique_pheno_id = models.CharField(max_length=40, unique=True)
     alias = models.ForeignKey(
         'self', null=True, blank=True, on_delete=models.PROTECT, related_name='aliases',
         help_text="If this record is the same person as another participant, point to that "
@@ -195,7 +205,7 @@ class FullStatus(models.Model):
     mappings in the admin, or re-import the spreadsheet with `manage.py import_status_map`.
     Phenotypes point at the status, so a mapping change applies to every phenotype at once.
     """
-    name = models.CharField(max_length=80, unique=True)
+    name = models.CharField(max_length=200, unique=True)
     simple_status = models.ForeignKey(
         SimpleStatus, null=True, blank=True, on_delete=models.PROTECT, related_name='full_statuses')
 
@@ -217,7 +227,7 @@ class Phenotype(models.Model):
     match can be empty (not matched yet) and can be changed later (sample/ID swaps).
     """
     cohort = models.CharField(max_length=15)
-    id_name = models.CharField(max_length=10, help_text="ID number within the cohort, as received")
+    id_name = models.CharField(max_length=30, help_text="ID within the cohort, as received (may contain underscores)")
     participant = models.ForeignKey(
         Participant, null=True, blank=True, on_delete=models.PROTECT, related_name='phenotypes')
     date_effective = models.DateField(
@@ -225,20 +235,27 @@ class Phenotype(models.Model):
     date_added = models.DateField(auto_now_add=True)
 
     date_of_birth = models.DateField(null=True, blank=True)
+    sex = models.CharField(max_length=1, choices=Sex.choices, blank=True)
+    amyloid = models.CharField(max_length=2, choices=Amyloid.choices, blank=True)
     apoe = models.CharField(max_length=2, choices=Apoe.choices, blank=True)
     education = models.PositiveSmallIntegerField(null=True, blank=True)
     final_cc_status = models.ForeignKey(
         FullStatus, null=True, blank=True, on_delete=models.PROTECT, related_name='phenotypes')
     cdr_final = models.CharField(max_length=1, choices=CDR_CHOICES, blank=True)
     cdr_expiration = models.CharField(max_length=1, choices=CDR_CHOICES, blank=True)
-    age_onset = models.PositiveSmallIntegerField(null=True, blank=True)
-    age_at_last = models.PositiveSmallIntegerField(null=True, blank=True)
+    age_onset = models.FloatField(null=True, blank=True)
+    age_at_last = models.FloatField(null=True, blank=True)
 
     history = HistoricalRecords()
 
     class Meta:
         ordering = ['cohort', 'id_name', F('date_effective').desc(nulls_last=True)]
         indexes = [models.Index(fields=['cohort', 'id_name'])]
+        constraints = [
+            # one record per source ID and effective date (undated counts as one date)
+            models.UniqueConstraint(fields=['cohort', 'id_name', 'date_effective'], nulls_distinct=False,
+                                    name='uniq_phenotype_id_date'),
+        ]
 
     @property
     def simple_status(self):
@@ -249,7 +266,7 @@ class Phenotype(models.Model):
     @property
     def unique_pheno_id(self):
         "The participant ID this record *claims* to belong to: COHORT_IDNUM."
-        return '%s_%s' % (self.cohort, self.id_name.upper())
+        return '%s_%s' % (self.cohort, self.id_name)
 
     def __str__(self):
         return '%s @ %s' % (self.unique_pheno_id, self.date_effective or 'undated')
@@ -262,7 +279,7 @@ class Phenotype(models.Model):
 class Sample(models.Model):
     participant = models.ForeignKey(
         Participant, on_delete=models.PROTECT, related_name='samples', related_query_name='sample')
-    barcode = models.CharField(max_length=16, unique=True, null=True, blank=True)
+    barcode = models.CharField(max_length=30, unique=True, null=True, blank=True)
     tissue = models.ForeignKey(Tissue, on_delete=models.PROTECT, related_name='samples')
     date_collected = models.DateField(null=True, blank=True)
     physical_sample = models.BooleanField(
@@ -288,7 +305,7 @@ class Sample(models.Model):
         return self.barcode or UNKNOWN_BARCODE
 
     def __str__(self):
-        return '%s_%s' % (self.participant.unique_pheno_id.upper(), self.barcode_or_placeholder)
+        return '%s_%s' % (self.participant.unique_pheno_id, self.barcode_or_placeholder)
 
 
 # ---------------------------------------------------------------------------
@@ -298,7 +315,8 @@ class Sample(models.Model):
 class Project(models.Model):
     """A batch/run. Layer apps subclass this (multi-table) to add their own fields."""
     short_name = models.CharField(max_length=30)
-    start_date = models.DateField()
+    start_date = models.DateField(
+        null=True, blank=True, help_text="Month the batch started. Optional for legacy datasets.")
     description = models.TextField(blank=True)
     is_public_data = models.BooleanField(
         default=False, help_text="Tick for outside/public data (e.g. PPMI). Unticked = our own data.")
@@ -310,9 +328,13 @@ class Project(models.Model):
     class Meta:
         ordering = ['-start_date', 'short_name']
 
+    @property
+    def yyyymm(self):
+        return self.start_date.strftime('%Y%m') if self.start_date else ''
+
     def build_full_name(self):
         "Subclasses override this to add their own parts."
-        return '%s_%s' % (self.start_date.strftime('%Y%m'), self.short_name.upper())
+        return '_'.join(p for p in (self.yyyymm, self.short_name.upper()) if p)
 
     def save(self, *args, **kwargs):
         self.full_name = self.build_full_name()
@@ -373,13 +395,13 @@ class Assay(models.Model):
 
     @property
     def name(self):
-        "Participant unique_pheno_id, upper-cased."
-        return self.sample.participant.unique_pheno_id.upper()
+        "Participant unique_pheno_id, as stored."
+        return self.sample.participant.unique_pheno_id
 
     @property
     def full_sample_id(self):
         "FULLSMID: name^barcode^project."
-        barcode = self.sample.barcode.upper() if self.sample.barcode else UNKNOWN_BARCODE
+        barcode = self.sample.barcode or UNKNOWN_BARCODE
         return '%s^%s^%s' % (self.name, barcode, self.project)
 
     def __str__(self):
