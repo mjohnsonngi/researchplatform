@@ -1,19 +1,29 @@
 from django.contrib import admin
 
-from sarlacc.admin import LayerAssayAdmin
+from sarlacc.admin import (
+    ADMRaceFilter, LayerAssayAdmin, LayerDatafreezeAdmin, PCRaceFilter, make_datafreeze_filter,
+)
 
-from .models import GWASAssay, GWASProject
+from .models import GWASAssay, GWASDatafreeze, GWASProject
 
 
 @admin.register(GWASProject)
 class GWASProjectAdmin(admin.ModelAdmin):
-    list_display = ('full_name', 'grouped_array', 'start_date')
-    list_filter = ('grouped_array',)
-    search_fields = ('full_name', 'name')
+    list_display = ('full_name', 'grouped_array', 'start_date', 'is_public_data')
+    list_filter = ('grouped_array', 'is_public_data')
+    search_fields = ('full_name', 'short_name')
 
 
 @admin.register(GWASAssay)
 class GWASAssayAdmin(LayerAssayAdmin):
     project_attr = 'gwasproject'
-    list_display = LayerAssayAdmin.list_display + ('array', 'race', 'ethnicity')
-    list_filter = LayerAssayAdmin.list_filter + ('array', 'race', 'ethnicity')
+    list_display = LayerAssayAdmin.list_display + ('grouped_array', 'reference_genome', 'PC_race', 'ADM_race')
+    list_filter = LayerAssayAdmin.list_filter + (
+        'grouped_array', 'reference_genome', PCRaceFilter, ADMRaceFilter,
+        make_datafreeze_filter(GWASDatafreeze))
+    list_select_related = LayerAssayAdmin.list_select_related + ('PC_race', 'ADM_race')
+
+
+@admin.register(GWASDatafreeze)
+class GWASDatafreezeAdmin(LayerDatafreezeAdmin):
+    pass

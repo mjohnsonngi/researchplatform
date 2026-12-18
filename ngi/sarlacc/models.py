@@ -1,12 +1,13 @@
 """
 Core schema (pilot: genetic + proteomic layers).
 
-    Participant ─< Phenotype >─ CaseControlStatus >─ SimpleStatus
+    Participant ─< Phenotype >─ FullStatus >─ SimpleStatus
         │          (records as received; re-matchable)   (editable mapping)
-        └─< Sample >─ Tissue      tissue is a hierarchy (Brain > region, Blood > Plasma, ...)
+        └─< Sample >─ Tissue (hierarchy)
                └─< Assay          concrete table; bantha/ronto/tauntaun add layer-specific fields
                      ├─ Project   a batch/run; layer apps subclass it
-                     └─ Datafreeze (many-to-many, optional) a named collection of assays
+                     ├─ Ancestry (hierarchy, 1000 Genomes) via PC_race / ADM_race on genetic assays
+                     └─ Datafreeze  layer apps subclass it; each collects assays of its own layer
 
 A Participant is known only by its unique_pheno_id (COHORT_IDNUM). Everything clinical or
 demographic lives on Phenotype, because that is how the information reaches us.
@@ -14,28 +15,14 @@ demographic lives on Phenotype, because that is how the information reaches us.
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
+from django.db.models.signals import m2m_changed
+from django.utils import timezone
 from simple_history.models import HistoricalRecords
 
 
 # ---------------------------------------------------------------------------
 # Choice lists
 # ---------------------------------------------------------------------------
-
-class Race(models.TextChoices):
-    WHITE = 'W', 'White'
-    BLACK = 'B', 'Black/African American'
-    ASIAN = 'A', 'Asian'
-    NATIVE = 'N', 'American Indian/Native American'
-    MULTI = 'M', 'More than one race'
-    PACIFIC = 'P', 'Native Hawaiian or Other Pacific Islander'
-    UNKNOWN = 'U', 'Unknown'
-
-
-class Ethnicity(models.TextChoices):
-    HISPANIC = 'H', 'Hispanic or Latinx'
-    NOT_HISPANIC = 'N', 'Not Hispanic or Latinx'
-    UNKNOWN = 'U', 'Unknown'
-
 
 class Apoe(models.TextChoices):
     E22 = '22', '22'
@@ -45,11 +32,14 @@ class Apoe(models.TextChoices):
     E34 = '34', '34'
     E44 = '44', '44'
     NA = 'NA', 'NA'
-    UNKNOWN = 'UK', 'Unknown'
 
 
+# What appears in IDs (FULLSMID) for a sample whose barcode is unknown.
+UNKNOWN_BARCODE = 'unk'
+
+# Optional on Phenotype: leave blank when unknown.
 CDR_CHOICES = [
-    ('A', '0'), ('B', '0.5'), ('C', '1'), ('D', '2'), ('E', '3'), ('U', 'Unknown'),
+    ('A', '0'), ('B', '0.5'), ('C', '1'), ('D', '2'), ('E', '3'),
 ]
 
 
@@ -71,6 +61,78 @@ class AssayType(models.TextChoices):
     WGS = 'WGS', 'Whole genome sequencing'
     WES = 'WES', 'Whole exome sequencing'
     PROTEIN = 'PROT', 'Proteomics'
+
+
+# ---------------------------------------------------------------------------
+# Hierarchical lookups (Tissue, Ancestry)
+# ---------------------------------------------------------------------------
+
+class HierarchicalModel(models.Model):
+    """A lookup whose rows can sit beneath other rows (e.g. Brain > Parietal; EUR > CEU)."""
+    parent = models.ForeignKey(
+        'self', null=True, blank=True, on_delete=models.PROTECT, related_name='children')
+
+    class Meta:
+        abstract = True
+
+    def node_label(self):
+        return self.name
+
+    @property
+    def path(self):
+        labels, node, depth = [], self, 0
+        while node is not None and depth < 10:
+            labels.append(node.node_label())
+            node, depth = node.parent, depth + 1
+        return ' > '.join(reversed(labels))
+
+    def self_and_descendants(self):
+        "This row plus everything beneath it, at any depth (e.g. Brain -> every brain region)."
+        model = type(self)
+        ids, frontier = [self.pk], [self.pk]
+        while frontier:
+            frontier = list(model._default_manager.filter(parent_id__in=frontier)
+                            .values_list('pk', flat=True))
+            ids += frontier
+        return model._default_manager.filter(pk__in=ids)
+
+    def clean(self):
+        node, depth = self.parent, 0
+        while node is not None and depth < 10:
+            if self.pk and node.pk == self.pk:
+                raise ValidationError({'parent': 'A row cannot sit beneath itself.'})
+            node, depth = node.parent, depth + 1
+
+
+class Tissue(HierarchicalModel):
+    """Tissue category, e.g. Brain > Parietal cortex; Blood > Plasma."""
+    name = models.CharField(max_length=60)
+
+    class Meta:
+        ordering = ['name']
+        constraints = [
+            models.UniqueConstraint(fields=['parent', 'name'], nulls_distinct=False,
+                                    name='uniq_tissue_parent_name'),
+        ]
+
+    def __str__(self):
+        return self.path
+
+
+class Ancestry(HierarchicalModel):
+    """1000 Genomes population hierarchy: super-population (EUR) > population (CEU)."""
+    code = models.CharField(max_length=4, unique=True)
+    name = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        ordering = ['code']
+        verbose_name_plural = 'ancestries'
+
+    def node_label(self):
+        return self.code
+
+    def __str__(self):
+        return self.code
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +188,7 @@ class SimpleStatus(models.Model):
         return self.label or self.code
 
 
-class CaseControlStatus(models.Model):
+class FullStatus(models.Model):
     """A detailed status exactly as it appears in incoming data, mapped to a SimpleStatus.
 
     This table replaces the status -> simple status spreadsheet. Add statuses and change
@@ -135,14 +197,14 @@ class CaseControlStatus(models.Model):
     """
     name = models.CharField(max_length=80, unique=True)
     simple_status = models.ForeignKey(
-        SimpleStatus, null=True, blank=True, on_delete=models.PROTECT, related_name='statuses')
+        SimpleStatus, null=True, blank=True, on_delete=models.PROTECT, related_name='full_statuses')
 
     history = HistoricalRecords()
 
     class Meta:
         ordering = ['name']
-        verbose_name = 'case/control status'
-        verbose_name_plural = 'case/control statuses'
+        verbose_name = 'full status'
+        verbose_name_plural = 'full statuses'
 
     def __str__(self):
         return self.name
@@ -158,23 +220,24 @@ class Phenotype(models.Model):
     id_name = models.CharField(max_length=10, help_text="ID number within the cohort, as received")
     participant = models.ForeignKey(
         Participant, null=True, blank=True, on_delete=models.PROTECT, related_name='phenotypes')
-    date_effective = models.DateField()
+    date_effective = models.DateField(
+        null=True, blank=True, help_text="Leave blank if the source gives no date.")
     date_added = models.DateField(auto_now_add=True)
 
     date_of_birth = models.DateField(null=True, blank=True)
-    apoe = models.CharField(max_length=2, choices=Apoe.choices, default=Apoe.UNKNOWN)
+    apoe = models.CharField(max_length=2, choices=Apoe.choices, blank=True)
     education = models.PositiveSmallIntegerField(null=True, blank=True)
     final_cc_status = models.ForeignKey(
-        CaseControlStatus, null=True, blank=True, on_delete=models.PROTECT, related_name='phenotypes')
-    cdr_final = models.CharField(max_length=1, choices=CDR_CHOICES, default='U')
-    cdr_expiration = models.CharField(max_length=1, choices=CDR_CHOICES, default='U')
+        FullStatus, null=True, blank=True, on_delete=models.PROTECT, related_name='phenotypes')
+    cdr_final = models.CharField(max_length=1, choices=CDR_CHOICES, blank=True)
+    cdr_expiration = models.CharField(max_length=1, choices=CDR_CHOICES, blank=True)
     age_onset = models.PositiveSmallIntegerField(null=True, blank=True)
     age_at_last = models.PositiveSmallIntegerField(null=True, blank=True)
 
     history = HistoricalRecords()
 
     class Meta:
-        ordering = ['cohort', 'id_name', '-date_effective']
+        ordering = ['cohort', 'id_name', F('date_effective').desc(nulls_last=True)]
         indexes = [models.Index(fields=['cohort', 'id_name'])]
 
     @property
@@ -189,52 +252,12 @@ class Phenotype(models.Model):
         return '%s_%s' % (self.cohort, self.id_name.upper())
 
     def __str__(self):
-        return '%s @ %s' % (self.unique_pheno_id, self.date_effective)
+        return '%s @ %s' % (self.unique_pheno_id, self.date_effective or 'undated')
 
 
 # ---------------------------------------------------------------------------
-# Tissue hierarchy and samples
+# Samples
 # ---------------------------------------------------------------------------
-
-class Tissue(models.Model):
-    """Hierarchical tissue category, e.g. Brain > Frontal cortex; Blood > Plasma."""
-    name = models.CharField(max_length=60)
-    parent = models.ForeignKey(
-        'self', null=True, blank=True, on_delete=models.PROTECT, related_name='children')
-
-    class Meta:
-        ordering = ['name']
-        constraints = [
-            models.UniqueConstraint(fields=['parent', 'name'], nulls_distinct=False,
-                                    name='uniq_tissue_parent_name'),
-        ]
-
-    @property
-    def path(self):
-        names, node, depth = [], self, 0
-        while node is not None and depth < 10:
-            names.append(node.name)
-            node, depth = node.parent, depth + 1
-        return ' > '.join(reversed(names))
-
-    def self_and_descendants(self):
-        "This tissue plus everything beneath it (e.g. Brain -> every brain region)."
-        ids, frontier = [self.pk], [self.pk]
-        while frontier:
-            frontier = list(Tissue.objects.filter(parent_id__in=frontier).values_list('pk', flat=True))
-            ids += frontier
-        return Tissue.objects.filter(pk__in=ids)
-
-    def clean(self):
-        node, depth = self.parent, 0
-        while node is not None and depth < 10:
-            if self.pk and node.pk == self.pk:
-                raise ValidationError({'parent': 'A tissue cannot sit beneath itself.'})
-            node, depth = node.parent, depth + 1
-
-    def __str__(self):
-        return self.path
-
 
 class Sample(models.Model):
     participant = models.ForeignKey(
@@ -242,6 +265,9 @@ class Sample(models.Model):
     barcode = models.CharField(max_length=16, unique=True, null=True, blank=True)
     tissue = models.ForeignKey(Tissue, on_delete=models.PROTECT, related_name='samples')
     date_collected = models.DateField(null=True, blank=True)
+    physical_sample = models.BooleanField(
+        default=True,
+        help_text="Untick when we only have the data, not the physical specimen (e.g. public data).")
     date_added = models.DateField(auto_now_add=True)
     last_modified = models.DateTimeField(auto_now=True)
 
@@ -258,8 +284,8 @@ class Sample(models.Model):
 
     @property
     def barcode_or_placeholder(self):
-        "The barcode, or UNK<id> when it isn't known, so IDs built from it stay unique."
-        return self.barcode or 'UNK%s' % (self.pk or 'NEW')
+        "The barcode, or 'unk' when it isn't known."
+        return self.barcode or UNKNOWN_BARCODE
 
     def __str__(self):
         return '%s_%s' % (self.participant.unique_pheno_id.upper(), self.barcode_or_placeholder)
@@ -271,27 +297,29 @@ class Sample(models.Model):
 
 class Project(models.Model):
     """A batch/run. Layer apps subclass this (multi-table) to add their own fields."""
-    name = models.CharField(max_length=30)
+    short_name = models.CharField(max_length=30)
     start_date = models.DateField()
     description = models.TextField(blank=True)
+    is_public_data = models.BooleanField(
+        default=False, help_text="Tick for outside/public data (e.g. PPMI). Unticked = our own data.")
     date_added = models.DateField(auto_now_add=True)
     last_modified = models.DateField(auto_now=True)
     # Stored (not computed on read) so it is cheap to display, filter and search.
     full_name = models.CharField(max_length=80, editable=False, blank=True, db_index=True)
 
     class Meta:
-        ordering = ['-start_date', 'name']
+        ordering = ['-start_date', 'short_name']
 
     def build_full_name(self):
         "Subclasses override this to add their own parts."
-        return '%s_%s' % (self.start_date.strftime('%y%m'), self.name.upper())
+        return '%s_%s' % (self.start_date.strftime('%Y%m'), self.short_name.upper())
 
     def save(self, *args, **kwargs):
         self.full_name = self.build_full_name()
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return self.full_name or self.name
+        return self.full_name or self.short_name
 
 
 class Assay(models.Model):
@@ -339,6 +367,11 @@ class Assay(models.Model):
         super().save(*args, **kwargs)
 
     @property
+    def is_public_data(self):
+        "Outside/public data? (set on the project)"
+        return self.project.is_public_data
+
+    @property
     def name(self):
         "Participant unique_pheno_id, upper-cased."
         return self.sample.participant.unique_pheno_id.upper()
@@ -346,25 +379,66 @@ class Assay(models.Model):
     @property
     def full_sample_id(self):
         "FULLSMID: name^barcode^project."
-        return '%s^%s^%s' % (self.name, self.sample.barcode_or_placeholder.upper(), self.project)
+        barcode = self.sample.barcode.upper() if self.sample.barcode else UNKNOWN_BARCODE
+        return '%s^%s^%s' % (self.name, barcode, self.project)
 
     def __str__(self):
         return self.full_sample_id
 
 
-class Datafreeze(models.Model):
-    """A named collection of assays (e.g. the set frozen for an analysis).
+class GeneticAssayFields(models.Model):
+    """Fields shared by the array and WGS/WES assays. Not a table of its own."""
+    reference_genome = models.CharField(
+        max_length=6, choices=GenomeBuild.choices, default=GenomeBuild.UNKNOWN)
+    # Calculated from this assay's data (not a property of the participant).
+    PC_race = models.ForeignKey(
+        Ancestry, null=True, blank=True, on_delete=models.PROTECT, related_name='+',
+        help_text="Ancestry called from principal components (1000 Genomes categories).")
+    ADM_race = models.ForeignKey(
+        Ancestry, null=True, blank=True, on_delete=models.PROTECT, related_name='+',
+        help_text="Ancestry called from ADMIXTURE (1000 Genomes categories).")
+    # Path to the env file holding the variables and file locations from this sample's run.
+    env = models.CharField(max_length=500, blank=True)
 
-    Many-to-many and optional: assays start in no freeze, and one assay can belong to several.
+    class Meta:
+        abstract = True
+
+
+# ---------------------------------------------------------------------------
+# Data freezes
+# ---------------------------------------------------------------------------
+
+class Datafreeze(models.Model):
+    """A named collection of assays frozen for analysis.
+
+    Layer apps subclass this (GWASDatafreeze, WXSDatafreeze, PROTDatafreeze) and add an
+    `assays` link to their own assay type, so a freeze can only hold assays of its own layer.
+    An assay starts in no freeze and may belong to several.
     """
     name = models.CharField(max_length=60, unique=True)
     freeze_date = models.DateField(null=True, blank=True)
     description = models.TextField(blank=True)
-    assays = models.ManyToManyField(Assay, blank=True, related_name='datafreezes')
+    complete = models.BooleanField(default=False, help_text="Tick when the freeze is finished.")
     date_added = models.DateField(auto_now_add=True)
+    last_modified = models.DateTimeField(
+        auto_now=True, help_text="Also updated whenever assays are added to or removed from the freeze.")
 
     class Meta:
         ordering = ['-freeze_date', 'name']
 
     def __str__(self):
         return self.name
+
+
+def touch_freeze_on_membership_change(freeze_model):
+    """Make adding/removing assays update a freeze's last_modified (m2m changes skip save())."""
+    def handler(sender, instance, action, reverse, pk_set, **kwargs):
+        if action not in ('post_add', 'post_remove'):
+            return
+        now = timezone.now()
+        if reverse:
+            if pk_set:
+                freeze_model.objects.filter(pk__in=pk_set).update(last_modified=now)
+        else:
+            freeze_model.objects.filter(pk=instance.pk).update(last_modified=now)
+    m2m_changed.connect(handler, sender=freeze_model.assays.through, weak=False)

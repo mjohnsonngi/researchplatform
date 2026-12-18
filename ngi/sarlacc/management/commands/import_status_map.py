@@ -2,7 +2,7 @@ import pandas as pd
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from sarlacc.models import CaseControlStatus, SimpleStatus
+from sarlacc.models import FullStatus, SimpleStatus
 
 
 def _clean(value):
@@ -51,7 +51,7 @@ class Command(BaseCommand):
                     if simple is None:
                         simple = SimpleStatus.objects.create(code=simple_value, label=simple_value)
                         new_simple += 1
-                status, was_created = CaseControlStatus.objects.get_or_create(
+                status, was_created = FullStatus.objects.get_or_create(
                     name=name, defaults={'simple_status': simple})
                 if was_created:
                     created += 1
@@ -62,7 +62,7 @@ class Command(BaseCommand):
                     remapped += 1
                 else:
                     unchanged += 1
-            unmapped = CaseControlStatus.objects.filter(simple_status__isnull=True).count()
+            unmapped = FullStatus.objects.filter(simple_status__isnull=True).count()
             if opts['dry_run']:
                 transaction.set_rollback(True)
 

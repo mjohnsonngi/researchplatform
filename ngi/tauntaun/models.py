@@ -1,10 +1,12 @@
 from django.db import models
 
-from sarlacc.models import Assay, AssayType, Layer, Project
+from sarlacc.models import (
+    Assay, AssayType, Datafreeze, Layer, Project, touch_freeze_on_membership_change,
+)
 
 
 class PROTProject(Project):
-    """Proteomics project. Inherits full_name (yymm_NAME) from Project."""
+    """Proteomics project. Inherits full_name (yymm_SHORTNAME) from Project."""
 
 
 class PROTAssay(Assay):
@@ -23,3 +25,10 @@ class PROTAssay(Assay):
 
     class Meta:
         verbose_name = 'proteomics assay'
+
+
+class PROTDatafreeze(Datafreeze):
+    assays = models.ManyToManyField(PROTAssay, blank=True, related_name='datafreezes')
+
+
+touch_freeze_on_membership_change(PROTDatafreeze)

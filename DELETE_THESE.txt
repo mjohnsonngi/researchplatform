@@ -1,4 +1,4 @@
-Another schema reset (still no data). This package REPLACES v3 entirely.
+Another schema reset (still no data). This package REPLACES v4 entirely.
 
 1. If you ever started the database, stop it and wipe it:
      docker compose down
@@ -8,10 +8,6 @@ Another schema reset (still no data). This package REPLACES v3 entirely.
 2. Delete EVERY numbered migration file (keep each migrations/__init__.py):
      find ngi/*/migrations -name '0*.py' -delete
 
-3. Delete this leftover from v3:
-     rm -f ngi/sarlacc/management/commands/seed_tissues.py
-   (replaced by seed_vocab.py). If you also applied v2, remove those leftovers as well:
-     rm -rf ngi/rancor
-     rm -f  ngi/sarlacc/selectors.py ngi/sarlacc/management/commands/export_selection.py
-
-4. Unzip this package over the repo, then follow README.md.
+3. Unzip this package over the repo, then follow README.md.
+   (No files from v4 need deleting separately; seed_vocab.py and import_status_map.py are
+   replaced in place.)
