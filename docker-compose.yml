@@ -1,24 +1,29 @@
-version: "3.9"
-
 services:
   db:
-    image: postgres
+    image: postgres:17
     volumes:
-      - .data/db:/var/lib/postgresql/data
-    environment:
-      - POSTGRES_NAME=postgres
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
+      - ./.data/db:/var/lib/postgresql/data
+    env_file: .env
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   web:
     build: .
-    command: python manage.py runserver 0.0.0.0:8215
+    # --reload is for development (code is bind-mounted below); drop it for a "real" deployment
+    command: >
+      gunicorn ngi.wsgi:application
+      --bind 0.0.0.0:8215
+      --workers 3
+      --timeout 120
+      --reload
     volumes:
       - ./ngi:/code
     ports:
       - "8215:8215"
-    environment:
-      - POSTGRES_NAME=postgres
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
+    env_file: .env
     depends_on:
-      - db
+      db:
+        condition: service_healthy

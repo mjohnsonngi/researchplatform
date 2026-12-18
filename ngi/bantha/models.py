@@ -1,53 +1,53 @@
-from django.db import models
 from django.contrib.postgres.fields import ArrayField
+from django.db import models
+
 from sarlacc.models import AbstractAssay, Project
 
-# Create your models here.
-
-class GWASAssay(AbstractAssay):
-    array = models.CharField(max_length=15)
-    PCs = ArrayField(models.DecimalField(
-        max_digits=8, decimal_places=8), size=10)
-    barcode = models.CharField(max_length=12)
-
-    sample = models.ForeignKey(
-        'Sample',
-        on_delete=models.DO_NOTHING,
-        related_name="gwas",
-    )
-
-    project = models.ForeignKey(
-        'GWASProject',
-        on_delete=models.DO_NOTHING,
-        related_name="assay",
-        related_query_name="assays",
-    )
-
-    def iid(self):
-        "Returns the sample's IID"
-        return '%s^%s^%s' % (self.participant.name, self.barcode, self.project)
-
-    def __str__(self):
-        return self.iid().upper()
 
 class GWASProject(Project):
-    full_name = models.CharField(max_length=40)
     GROUPED_ARRAY_CHOICES = [
-                                ('6', "660W"),
-                                ('G', "GSA"),
-                                ('O', "OmniEx"),
-                                ('H', "Human610-Quadv1"),
-                                ('A', "Axiom"),
-                                ('M', "MEGA"),
-                                ('N', "NeuroX2"),
-                                ('Q', "Omni1-Quad"),
-                                ('2', "Omni2.5M"),
-                                ('U', "Unknown"),
-                            ]
+        ('6', "660W"),
+        ('G', "GSA"),
+        ('O', "OmniEx"),
+        ('H', "Human610-Quadv1"),
+        ('A', "Axiom"),
+        ('M', "MEGA"),
+        ('N', "NeuroX2"),
+        ('Q', "Omni1-Quad"),
+        ('2', "Omni2.5M"),
+        ('U', "Unknown"),
+    ]
     grouped_array = models.CharField(
-                            max_length=1, choices=GROUPED_ARRAY_CHOICES, default='U'
-                            )
+        max_length=1, choices=GROUPED_ARRAY_CHOICES, default='U')
 
-    @classmethod
-    def __str__(self):
-        return self.full_name
+
+class GWASAssay(AbstractAssay):
+    layer = models.CharField(
+        max_length=3, choices=AbstractAssay.LAYER_CHOICES, default='GEN')
+
+    sample = models.ForeignKey(
+        'sarlacc.Sample',
+        on_delete=models.PROTECT,
+        related_name='gwas',
+    )
+    project = models.ForeignKey(
+        'bantha.GWASProject',
+        on_delete=models.PROTECT,
+        related_name='assays',
+    )
+
+    array = models.CharField(max_length=15)
+    # Principal components. Floats, 10 values; blank until computed.
+    # (Eventually these should live with the analysis that produced them.)
+    PCs = ArrayField(models.FloatField(), size=10, null=True, blank=True)
+    # Array-specific barcode (e.g. chip position). Falls back to the sample barcode in iid.
+    barcode = models.CharField(max_length=12, blank=True)
+
+    @property
+    def iid(self):
+        "The sample's IID: name^barcode^project."
+        return '%s^%s^%s' % (self.name, (self.barcode or self.sample.barcode).upper(), self.project)
+
+    @property
+    def full_sample_id(self):
+        return self.iid

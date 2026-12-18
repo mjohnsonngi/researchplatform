@@ -1,6 +1,10 @@
-Django>=4.0
-psycopg2>=2.8.4
-django-extensions
+Django>=5.2,<5.3
+psycopg[binary]>=3.2
+django-environ>=0.11
+django-simple-history>=3.8
+django-extensions>=3.2
+gunicorn>=23.0
+whitenoise>=6.8
 pygraphviz
 pandas
 plotly
